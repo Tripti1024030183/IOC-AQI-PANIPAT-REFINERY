@@ -1,0 +1,186 @@
+﻿
+============================================================
+CELL [19] type=code
+SOURCE (first 1000):
+
+def add_features(df):
+    d = df.copy()
+
+    # --- Add Seasonal Decomposition Features ---
+    from statsmodels.tsa.seasonal import STL
+    # Use shifted AQI to prevent data leakage
+    aqi_clean = d['AQI'].ffill().bfill()
+    stl = STL(aqi_clean, period=7, robust=True).fit()
+    d['AQI_trend'] = stl.trend.shift(1)
+    d['AQI_seasonal'] = stl.seasonal.shift(1)
+    d['AQI_resid'] = stl.resid.shift(1)
+    # -------------------------------------------
+
+    for lag in [1, 3, 7, 14, 30]:
+        d[f'AQI_lag_{lag}'] = d['AQI'].shift(lag)
+    for w in [7, 14, 30]:
+        shifted = d['AQI'].shift(1)
+        d[f'roll_mean_{w}'] = shifted.rolling(w).mean()
+        d[f'roll_std_{w}']  = shifted.rolling(w).std()
+    d['month']        = d.index.month
+    d['day_of_year']  = d.index.dayofyear
+    d['week_of_year'] = d.index.isocalendar().week.astype(int)
+    d['is_winter']    = d.index.month.isin([11, 12, 1, 2]).astype(int)
+    if 'covid_lockdown' not in d.columns:
+        d['covid_lockdown'] = (d
+OUTPUTS:
+Rows after feature engineering : 1979
+Columns                        : 33
+Engineered features: ['covid_lockdown', 'AQI_lag_1', 'AQI_lag_3', 'AQI_lag_7', 'AQI_lag_14', 'AQI_lag_30', 'roll_mean_7', 'roll_std_7', 'roll_mean_14', 'roll_std_14', 'roll_mean_30', 'roll_std_30', 'month', 'is_winter']
+
+
+============================================================
+CELL [21] type=code
+SOURCE (first 1000):
+
+
+EXCLUDE = ['AQI', 'AQI_Bucket', 'n_stations']
+candidate_cols = [c for c in daily_feat.columns
+                  if c not in EXCLUDE
+                  and pd.api.types.is_numeric_dtype(daily_feat[c])]
+
+X_sel = daily_feat[candidate_cols].fillna(0)
+y_sel = daily_feat['AQI'].values
+
+# 1. Variance threshold
+vt = VarianceThreshold(threshold=0.01)
+vt.fit(X_sel)
+kept_var = [c for c, s in zip(candidate_cols, vt.get_support()) if s]
+print(f'After variance threshold : {len(kept_var)} / {len(candidate_cols)} kept')
+
+# 2. Correlation filter (|r| > 0.95)
+corr_mat = X_sel[kept_var].corr().abs()
+upper = corr_mat.where(np.triu(np.ones(corr_mat.shape), k=1).astype(bool))
+to_drop = [c for c in upper.columns if any(upper[c] > 0.95)]
+kept_corr = [c for c in kept_var if c not in to_drop]
+print(f'After correlation filter : {len(kept_corr)} kept (dropped {len(to_drop)})')
+
+# 3. Mutual information -- top 15
+mi_scores = mutual_info_regression(X_sel[kept_corr].values, y_sel, random_state=SEED)
+mi_df = pd.DataF
+OUTPUTS:
+After variance threshold : 31 / 31 kept
+After correlation filter : 28 kept (dropped 3)
+
+<Figure size 960x600 with 1 Axes>
+Final FEAT_COLS (15):
+  PM2.5
+  AQI_lag_1
+  AQI_trend
+  PM10
+  roll_mean_7
+  roll_mean_30
+  AQI_lag_3
+  month
+  NO2
+  AQI_lag_7
+  NOx
+  NO
+  Benzene
+  CO
+  AQI_lag_14
+
+
+============================================================
+CELL [36] type=code
+SOURCE (first 1000):
+
+
+rf_m = RandomForestRegressor(n_estimators=200, random_state=SEED, n_jobs=-1)
+rf_m.fit(Xtr_xgb, aqi_tr.values)
+rf_tr_pred = rf_m.predict(Xtr_xgb)
+rf_va_pred = rf_m.predict(Xva_xgb)
+rf_te_pred = rf_m.predict(Xte_xgb)
+
+# SHAP (mandatory for rubric)
+Xte_shap = Xte_xgb[:200]
+if SHAP_OK:
+    explainer  = shap.TreeExplainer(rf_m)
+    shap_vals  = explainer.shap_values(Xte_shap)
+    fig, axes = plt.subplots(1, 2, figsize=(16, 5))
+    plt.sca(axes[0])
+    shap.summary_plot(shap_vals, Xte_shap, feature_names=FEAT_COLS,
+                      plot_type='bar', show=False)
+    axes[0].set_title('SHAP Feature Importance (Bar)')
+    plt.sca(axes[1])
+    shap.summary_plot(shap_vals, Xte_shap, feature_names=FEAT_COLS, show=False)
+    axes[1].set_title('SHAP Beeswarm Plot')
+    plt.tight_layout()
+    plt.savefig('shap_plots.png', dpi=120, bbox_inches='tight')
+    plt.show()
+else:
+    print('SHAP not available -- RF feature importances shown instead')
+    fi = pd.Series(rf_m.feature_importances_, index=
+OUTPUTS:
+<Figure size 960x900 with 3 Axes>
+RandomForest + SHAP complete.
+
+
+============================================================
+CELL [38] type=code
+SOURCE (first 1000):
+
+
+# Helper to safely trim/align arrays
+def safe_n(*arrays):
+    return min(len(a) for a in arrays)
+
+# ΓöÇΓöÇ ARIMA ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+n_a = safe_n(aqi_te.values, arima_te_pred)
+n_atr = safe_n(aqi_tr.values, arima_tr_fit.values)
+n_ava = safe_n(aqi_va.values, arima_va_pred)
+row = metrics_full(
+    aqi_te.values[:n_a],  arima_te_pred[:n_a],  'ARIMA',
+    aqi_tr.values[:n_atr], arima_tr_fit.values[:n_atr],
+    aqi_va.values[:n_ava], arima_va_pred[:n_ava]
+)
+MASTER_METRICS.append(row)
+
+# ΓöÇΓöÇ LSTM ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+n_l = safe_n(lstm_te_act, lstm_te_pred)
+n_ltr = safe_n(lstm_tr_act, lstm_tr_pred)
+va_act_lstm = scaler_Y.inverse_transform(yva_sq.reshape(-1,1)).ravel()
+n_lva = safe_n(va_act_lstm, lstm_va_pred)
+row = metrics_full(
+    lstm_te_act[:n_l],  lstm_te_pred[:n_l],  'LSTM',
+    lstm_tr_act[:n_ltr], lstm_tr_pred[:n_ltr],
+    va_act_lstm[:n_lva], lstm_va_pred[:n_lva]
+)
+MASTER_METRICS.append(row)
+
+# ΓöÇΓöÇ Hybrid 
+OUTPUTS:
+--- ARIMA ---
+  TEST  : RMSE=39.64  MAE=29.00  MAPE=16.8%  R2=0.891  MASE=0.718  WF1=0.721  Acc=0.731
+  TRAIN : RMSE=44.92  R2=0.839
+  VAL   : RMSE=39.27  R2=0.877
+--- LSTM ---
+  TEST  : RMSE=36.80  MAE=26.29  MAPE=16.0%  R2=0.906  MASE=0.646  WF1=0.752  Acc=0.758
+  TRAIN : RMSE=40.12  R2=0.873
+  VAL   : RMSE=36.36  R2=0.895
+--- Hybrid ---
+  TEST  : RMSE=42.42  MAE=31.19  MAPE=16.8%  R2=0.876  MASE=0.767  WF1=0.729  Acc=0.734
+  TRAIN : RMSE=43.41  R2=0.851
+  VAL   : RMSE=40.25  R2=0.866
+--- XGBoost ---
+  TEST  : RMSE=20.52  MAE=14.56  MAPE=8.4%  R2=0.971  MASE=0.361  WF1=0.869  Acc=0.869
+  TRAIN : RMSE=16.93  R2=0.977
+  VAL   : RMSE=22.46  R2=0.960
+--- RandomForest ---
+  TEST  : RMSE=20.82  MAE=14.26  MAPE=7.8%  R2=0.970  MASE=0.353  WF1=0.887  Acc=0.886
+  TRAIN : RMSE=13.25  R2=0.986
+  VAL   : RMSE=22.93  R2=0.958
+
+===== MASTER METRICS TABLE =====
+       Model  RMSE   MAE  MAPE    R2  MASE   WF1   Acc  Train_R2  Val_R2
+       ARIMA 39.64 29.00 16.81 0.891 0.718 0.721 0.731     0.839   0.877
+        LSTM 36.80 26.29 15.97 0.906 0.646 0.752 0.758     0.873   0.895
+      Hybrid 42.42 31.19 16.82 0.876 0.767 0.729 0.734     0.851   0.866
+     XGBoost 20.52 14.56  8.40 0.971 0.361 0.869 0.869     0.977   0.960
+RandomForest 20.82 14.26  7.77 0.970 0.353 0.887 0.886     0.986   0.958
+

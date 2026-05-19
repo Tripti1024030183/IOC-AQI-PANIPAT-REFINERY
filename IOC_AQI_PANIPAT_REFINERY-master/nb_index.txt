@@ -1,0 +1,53 @@
+﻿Total cells: 52
+[  0] mark | outs=0 | # IOC Panipat Refinery ΓÇö AQI Forecasting using Hybrid ARIMA+LSTM ## Cell 0 ΓÇö Executive Summary  ---  ### Problem Statement Indian Oil Corporation's **Panipat Refinery** (Haryana, I
+[  1] mark | outs=0 | # Cell 1 ΓÇö Installs + Imports 
+[  2] code | outs=1 |  import subprocess, sys  pkgs = ["pmdarima", "shap", "tensorflow", "statsmodels",         "scikit-learn", "xgboost"] for pkg in pkgs:     subprocess.run([sys.executable, "-m", "pip
+[  3] mark | outs=0 | # Cell 2 ΓÇö Data Load + Proxy Construction 
+[  4] code | outs=1 | # ΓöÇΓöÇ Load raw CSVs ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ sd = pd.read_csv("station_day.csv", parse_dates=["Date"]) meta = pd.read_csv("stations.csv") df = sd.m
+[  5] mark | outs=0 | # Cell 3 ΓÇö Imputation Strategy Comparison 
+[  6] code | outs=1 |   POLL_COLS_IMP = ["PM2.5","PM10","NO","NO2","NOx","NH3","CO","SO2","O3",                  "Benzene","Toluene","Xylene","AQI"]  # ΓöÇΓöÇ Mask ~5% of non-null AQI values to test strateg
+[  7] mark | outs=0 | # Cell EDA -- Comprehensive Exploratory Data Analysis (All Graphs) 
+[  8] code | outs=17 | # ΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉ # COMPREHENSIVE EDA -- ALL RELEVANT GRAPHS FOR ACADEMIC PRESENTATION # Covers: Time-series, distributi
+[  9] mark | outs=0 | # Cell EDA-Outliers -- Outlier Detection, Visualisation & Removal 
+[ 10] code | outs=7 | # ΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉ # OUTLIER DETECTION, VISUALISATION & REMOVAL # Method : IQR (Tukey fences) applied to AQI and each key
+[ 11] mark | outs=0 | # Cell 4 ΓÇö Stationarity + Autocorrelation 
+[ 12] code | outs=3 | # Cell 4 ΓÇö Stationarity + Autocorrelation  aqi_s = daily["AQI"].dropna()  # ΓöÇΓöÇ ADF Test ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ adf_res = adfuller(aqi_s, aut
+[ 13] mark | outs=0 | # Cell 5 -- Pollutant Driver Analysis  
+[ 14] code | outs=2 |   POLL_FEATS = ['PM2.5','PM10','NO2','SO2','CO','O3','NO','NOx','NH3'] sub = daily[POLL_FEATS + ['AQI']].dropna()  fig, axes = plt.subplots(1, 2, figsize=(16, 5)) corr = sub[POLL_F
+[ 15] mark | outs=0 | # Cell 6 -- STL Decomposition 
+[ 16] code | outs=2 |   aqi_full = daily['AQI'].dropna() stl_model = STL(aqi_full, period=365, robust=True) stl_res = stl_model.fit()  fig, axes = plt.subplots(4, 1, figsize=(14, 10), sharex=True) title
+[ 17] code | outs=2 | # --- Seasonal Decomposition of Top Pollutants (PM2.5, PM10) --- from statsmodels.tsa.seasonal import seasonal_decompose  for poll in ['PM2.5', 'PM10']:     if poll in daily.column
+[ 18] mark | outs=0 | # Cell 7 -- Feature Engineering  
+[ 19] code | outs=1 |  def add_features(df):     d = df.copy()      # --- Add Seasonal Decomposition Features ---     from statsmodels.tsa.seasonal import STL     # Use shifted AQI to prevent data leaka
+[ 20] mark | outs=0 | # Cell 8 -- Feature Selection
+[ 21] code | outs=3 |   EXCLUDE = ['AQI', 'AQI_Bucket', 'n_stations'] candidate_cols = [c for c in daily_feat.columns                   if c not in EXCLUDE                   and pd.api.types.is_numeric_
+[ 22] mark | outs=0 | # Cell 9 -- Train/Val/Test Split (70/15/15, chronological)
+[ 23] code | outs=1 |   n = len(daily_feat) tr_end = int(n * 0.70) va_end = int(n * 0.85)  tr = daily_feat.iloc[:tr_end] va = daily_feat.iloc[tr_end:va_end] te = daily_feat.iloc[va_end:]  aqi_tr = tr['A
+[ 24] mark | outs=0 | # Cell 10 -- Metrics Helper 
+[ 25] code | outs=1 |  from scipy import stats as scipy_stats  CAT_BINS   = [0, 50, 100, 200, 300, 400, 999] CAT_LABELS = ['Good','Satisfactory','Moderate','Poor','Very Poor','Severe']  def aqi_to_cat(a
+[ 26] mark | outs=0 | # Cell 11 -- ARIMA + Fourier Exogenous
+[ 27] code | outs=3 | import numpy as np import pandas as pd import matplotlib.pyplot as plt import warnings warnings.filterwarnings("ignore")  # ΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉ
+[ 28] code | outs=2 | from statsmodels.tsa.stattools import adfuller, kpss import matplotlib.pyplot as plt import numpy as np  # ΓöÇΓöÇ ADF + KPSS Tests ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+[ 29] mark | outs=0 | # Cell 12 -- Standalone LSTM
+[ 30] code | outs=1 |   SEQ = 30  def make_seqs(X, y, seq):     Xs, ys = [], []     for i in range(len(X) - seq):         Xs.append(X[i:i+seq])         ys.append(y[i+seq])     return np.array(Xs, dtype=
+[ 31] mark | outs=0 | # Cell 13 -- Hybrid ARIMA+LSTM
+[ 32] code | outs=2 |   # Compute ARIMA residuals on train (align lengths) n_tr_fit = min(len(aqi_tr.values), len(arima_tr_fit.values)) resid_tr = aqi_tr.values[:n_tr_fit] - arima_tr_fit.values[:n_tr_fi
+[ 33] mark | outs=0 | # Cell 14 -- XGBoost Baseline
+[ 34] code | outs=2 |  from xgboost import XGBRegressor  sc_std = StandardScaler() Xtr_xgb = sc_std.fit_transform(tr[FEAT_COLS].fillna(0)) Xva_xgb = sc_std.transform(va[FEAT_COLS].fillna(0)) Xte_xgb = s
+[ 35] mark | outs=0 | # Cell 15 -- RandomForest + SHAP
+[ 36] code | outs=2 |   rf_m = RandomForestRegressor(n_estimators=200, random_state=SEED, n_jobs=-1) rf_m.fit(Xtr_xgb, aqi_tr.values) rf_tr_pred = rf_m.predict(Xtr_xgb) rf_va_pred = rf_m.predict(Xva_xgb
+[ 37] mark | outs=0 | # Cell 16 -- Collect All Metrics
+[ 38] code | outs=1 |   # Helper to safely trim/align arrays def safe_n(*arrays):     return min(len(a) for a in arrays)  # ΓöÇΓöÇ ARIMA ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ n_a = s
+[ 39] mark | outs=0 | # Cell 17 -- Ablation Study
+[ 40] code | outs=2 |   mdf = pd.DataFrame(MASTER_METRICS) models = mdf['Model'].tolist() rmses  = mdf['RMSE'].tolist() r2s    = mdf['R2'].tolist()  x = np.arange(len(models)) width = 0.35 fig, (ax1, ax
+[ 41] mark | outs=0 | # Cell 18 -- Residual Analysis + QQ Plot (Hybrid)
+[ 42] code | outs=2 |  from scipy import stats as scipy_stats from scipy.stats import shapiro import matplotlib.gridspec as gridspec  n_h = min(len(hybrid_act), len(hybrid_te_pred)) resids = hybrid_act[
+[ 43] mark | outs=0 | # Cell 19 -- Confusion Matrix (Best Model = Hybrid)
+[ 44] code | outs=2 |   n_h = min(len(hybrid_act), len(hybrid_te_pred)) act_cats    = aqi_to_cat(hybrid_act[:n_h]).astype(str) hybrid_cats = aqi_to_cat(hybrid_te_pred[:n_h]).astype(str)  label_order = C
+[ 45] mark | outs=0 | # Cell 20 -- LSTM Gradient-Based Feature Attribution (XAI)
+[ 46] code | outs=2 |   sample_X = tf.constant(Xte_sq[:50], dtype=tf.float32)  with tf.GradientTape() as tape:     tape.watch(sample_X)     output = lstm_m(sample_X, training=False)     mean_out = tf.re
+[ 47] mark | outs=0 | # Cell 21 -- TFLite Quantization + Pruning
+[ 48] code | outs=1 |   # Step 1 -- Quantization print('--- TFLite Quantization ---') try:     converter = tf.lite.TFLiteConverter.from_keras_model(lstm_m)     converter.optimizations = [tf.lite.Optimiz
+[ 49] mark | outs=0 | # Cell 22 -- Model Serialization
+[ 50] code | outs=1 |   os.makedirs('saved_models', exist_ok=True)  # Keras models lstm_m.save('saved_models/lstm_panipat.keras') lstm_res.save('saved_models/lstm_residual_panipat.keras') print('LSTM mo
+[ 51] mark | outs=0 | ## Cell 23 ΓÇö Conclusions  ---  ### Model Performance Summary  | Model | RMSE | MAE | MAPE | R┬▓ | MASE | Weighted-F1 | |---|---|---|---|---|---|---| | ARIMA + Fourier | *see output*

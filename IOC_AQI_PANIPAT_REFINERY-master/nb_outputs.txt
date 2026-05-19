@@ -1,0 +1,555 @@
+﻿
+============================================================
+CELL [6] type=code
+SOURCE:
+
+
+POLL_COLS_IMP = ["PM2.5","PM10","NO","NO2","NOx","NH3","CO","SO2","O3",
+                 "Benzene","Toluene","Xylene","AQI"]
+
+# ΓöÇΓöÇ Mask ~5% of non-null AQI values to test strategies ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+rng = np.random.default_rng(SEED)
+aqi_notna_idx = daily.index[daily["AQI"].notna()]
+mask_idx = rng.choice(aqi_notna_idx, size=int(0.05*len(aqi_notna_idx)), replace=False)
+masked = daily["AQI"].copy()
+true_vals = masked[mask_idx].values
+masked[mask_idx] = np.nan
+
+def rmse(a, b): return np.sqrt(np.mean((a - b)**2))
+
+strategies = {}
+for name, s in [("ffill", masked.ffill(limit=7)),
+              
+OUTPUTS:
+Imputation RMSE comparison (lower = better):
+Strategy       RMSE
+  linear  38.254231
+   bfill  51.477759
+   ffill  55.429121
+  median 115.107370
+
+After imputation ΓÇö AQI null%: 0.00%
+Chosen strategy: ffill(limit=3) + bfill(limit=3) + median fill for residuals
+
+
+============================================================
+CELL [12] type=code
+SOURCE:
+# Cell 4 ΓÇö Stationarity + Autocorrelation
+
+aqi_s = daily["AQI"].dropna()
+
+# ΓöÇΓöÇ ADF Test ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+adf_res = adfuller(aqi_s, autolag="AIC")
+adf_stat, p_val, _, _, crit_vals, _ = adf_res
+
+print("=" * 55)
+print("AUGMENTED DICKEY-FULLER TEST ΓÇö AQI Series")
+print("=" * 55)
+print(f"ADF Statistic : {adf_stat:.4f}")
+print(f"p-value       : {p_val:.4f}")
+for k, v in crit_vals.items():
+    marker = " Γùä" if adf_stat < v else ""
+    print(f"  Critical {k:>4s}: {v:.4f}{marker}")
+
+if p_val < 0.05:
+    print("\nVerdict: STATIONARY (p<0.05) ΓåÆ d = 0 for ARIM
+OUTPUTS:
+=======================================================
+AUGMENTED DICKEY-FULLER TEST ΓÇö AQI Series
+=======================================================
+ADF Statistic : -3.5825
+p-value       : 0.0061
+  Critical   1%: -3.4336 Γùä
+  Critical   5%: -2.8630 Γùä
+  Critical  10%: -2.5675 Γùä
+
+Verdict: STATIONARY (p<0.05) ΓåÆ d = 0 for ARIMA
+=======================================================
+
+<Figure size 1680x480 with 2 Axes>
+
+ACF values:
+  lag-1  : 0.888
+  lag-7  : 0.651
+  lag-30 : 0.453
+
+Lag-1 Pearson autocorrelation: 0.889
+Γ£ô Autocorrelation > 0.8 confirmed. Safe to proceed.
+
+ACF/PACF Interpretation for ARIMA:
+  ΓÇó ACF decays slowly ΓåÆ strong persistence ΓåÆ AR component warranted
+  ΓÇó PACF cuts off sharply after lag-1/2 ΓåÆ AR(p=1 or 2)
+  ΓÇó Slow ACF decay also suggests MA(q=1 or 2)
+  ΓÇó Recommended ARIMA order: (2,0,2) with Fourier exog K=2
+
+
+============================================================
+CELL [21] type=code
+SOURCE:
+
+
+EXCLUDE = ['AQI', 'AQI_Bucket', 'n_stations']
+candidate_cols = [c for c in daily_feat.columns
+                  if c not in EXCLUDE
+                  and pd.api.types.is_numeric_dtype(daily_feat[c])]
+
+X_sel = daily_feat[candidate_cols].fillna(0)
+y_sel = daily_feat['AQI'].values
+
+# 1. Variance threshold
+vt = VarianceThreshold(threshold=0.01)
+vt.fit(X_sel)
+kept_var = [c for c, s in zip(candidate_cols, vt.get_support()) if s]
+print(f'After variance threshold : {len(kept_var)} / {len(candidate_cols)} kept')
+
+# 2. Correlation filter (|r| > 0.95)
+corr_mat = X_sel[kept_var].corr().abs()
+upper = cor
+OUTPUTS:
+After variance threshold : 31 / 31 kept
+After correlation filter : 28 kept (dropped 3)
+
+<Figure size 960x600 with 1 Axes>
+Final FEAT_COLS (15):
+  PM2.5
+  AQI_lag_1
+  AQI_trend
+  PM10
+  roll_mean_7
+  roll_mean_30
+  AQI_lag_3
+  month
+  NO2
+  AQI_lag_7
+  NOx
+  NO
+  Benzene
+  CO
+  AQI_lag_14
+
+
+============================================================
+CELL [25] type=code
+SOURCE:
+
+from scipy import stats as scipy_stats
+
+CAT_BINS   = [0, 50, 100, 200, 300, 400, 999]
+CAT_LABELS = ['Good','Satisfactory','Moderate','Poor','Very Poor','Severe']
+
+def aqi_to_cat(arr):
+    arr = np.clip(np.array(arr, dtype=float), 0, 999)
+    return pd.cut(arr, bins=CAT_BINS, labels=CAT_LABELS, right=True)
+
+def compute_mase(actual, pred, train_actual):
+    naive_err = np.mean(np.abs(np.diff(np.array(train_actual, dtype=float))))
+    if naive_err == 0:
+        return np.nan
+    return np.mean(np.abs(np.array(actual, dtype=float) - np.array(pred, dtype=float))) / naive_err
+
+def metrics_full(actu
+OUTPUTS:
+Metrics helper ready.
+
+
+============================================================
+CELL [27] type=code
+SOURCE:
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import warnings
+warnings.filterwarnings("ignore")
+
+# ΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉ
+# CELL 11 ΓÇö ARIMA + FOURIER + STL-DECOMPOSITION EXOGENOUS (FULLY INTEGRATED)
+# ΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉΓòÉ
+#
+# WHY SEASONAL DECOMPOSITION IS NEEDED IN ARIMA:
+# ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+# The raw AQI series has THREE overlapping patterns that ARIMA's linear AR/MA
+# terms cannot fully disentang
+OUTPUTS:
+Fourier terms: K=3 harmonics  |  exog cols: ['sin1', 'cos1', 'sin2', 'cos2', 'sin3', 'cos3']
+
+Fitting STL on training AQI (train only ΓÇö zero leakage)...
+  STL trend extrapolated:    train (1385,), val (297,), test (297,)
+  STL seasonal by-DoY:       train (1385,), val (297,), test (297,)
+  STL residual (shifted-1):  train (1385,), val (297,), test (297,)
+
+  Seasonal strength (train): 0.701
+  Trend strength    (train): 0.113
+
+Enriched exog shape ΓÇö train: (1385, 20), val: (297, 20), test: (297, 20)
+Exog columns: ['sin1', 'cos1', 'sin2', 'cos2', 'sin3', 'cos3', 'stl_trend', 'stl_seasonal', 'stl_resid_lag1', 'AQI_lag_1', 'AQI_lag_7', 'AQI_lag_14', 'AQI_lag_30', 'roll_mean_7', 'roll_mean_14', 'roll_std_7', 'PM25_lag1', 'PM10_lag1', 'is_winter', 'covid']
+
+Decomposition coverage per exog group:
+ 
+<Figure size 1680x1200 with 3 Axes>
+
+ARIMA order used: (1, 1, 2)
+Exog shape: train=(1385, 20) val=(297, 20) test=(297, 20)
+Cell 11 complete.  arima_tr_fit, arima_va_pred, arima_te_pred are ready for the Hybrid cell.
+
+
+============================================================
+CELL [30] type=code
+SOURCE:
+
+
+SEQ = 30
+
+def make_seqs(X, y, seq):
+    Xs, ys = [], []
+    for i in range(len(X) - seq):
+        Xs.append(X[i:i+seq])
+        ys.append(y[i+seq])
+    return np.array(Xs, dtype=np.float32), np.array(ys, dtype=np.float32)
+
+# Validate FEAT_COLS exist
+FEAT_COLS = [c for c in FEAT_COLS if c in daily_feat.columns]
+
+X_tr_raw = tr[FEAT_COLS].fillna(0).values
+X_va_raw = va[FEAT_COLS].fillna(0).values
+X_te_raw = te[FEAT_COLS].fillna(0).values
+y_tr_raw = aqi_tr.values.reshape(-1,1)
+y_te_raw = aqi_te.values.reshape(-1,1)
+
+scaler_X = MinMaxScaler()
+scaler_Y = MinMaxScaler()
+X_tr_sc = scaler_X.fit_trans
+OUTPUTS:
+  cfg {'u1': 64, 'u2': 32, 'lr': 0.001, 'dr': 0.2, 'bs': 32} -> val_loss=0.00279
+  cfg {'u1': 128, 'u2': 64, 'lr': 0.0005, 'dr': 0.2, 'bs': 32} -> val_loss=0.00309
+  cfg {'u1': 64, 'u2': 32, 'lr': 0.0005, 'dr': 0.3, 'bs': 64} -> val_loss=0.00374
+  cfg {'u1': 32, 'u2': 16, 'lr': 0.001, 'dr': 0.2, 'bs': 32} -> val_loss=0.00336
+  cfg {'u1': 64, 'u2': 32, 'lr': 0.0001, 'dr': 0.1, 'bs': 16} -> val_loss=0.00358
+  cfg {'u1': 128, 'u2': 32, 'lr': 0.0005, 'dr': 0.3, 'bs': 64} -> val_loss=0.00369
+Best config: {'u1': 64, 'u2': 32, 'lr': 0.001, 'dr': 0.2, 'bs': 32}  val_loss=0.00279
+LSTM train preds: 1355  test preds: 297
+
+
+============================================================
+CELL [32] type=code
+SOURCE:
+
+
+# Compute ARIMA residuals on train (align lengths)
+n_tr_fit = min(len(aqi_tr.values), len(arima_tr_fit.values))
+resid_tr = aqi_tr.values[:n_tr_fit] - arima_tr_fit.values[:n_tr_fit]
+
+# Winsorize val residuals
+n_va_ar = min(len(aqi_va.values), len(arima_va_pred))
+resid_va_raw = aqi_va.values[:n_va_ar] - arima_va_pred[:n_va_ar]
+q25, q75 = np.percentile(resid_tr, 25), np.percentile(resid_tr, 75)
+iqr = q75 - q25
+clip_lo, clip_hi = q25 - 5*iqr, q75 + 5*iqr
+resid_va = np.clip(resid_va_raw, clip_lo, clip_hi)
+
+# Test residuals placeholder (ARIMA handles trend; LSTM corrects)
+n_te_ar = min(len(aqi_te.
+OUTPUTS:
+Residual LSTM trained.
+Hybrid test predictions: 267
+
+<Figure size 1680x480 with 1 Axes>
+
+============================================================
+CELL [34] type=code
+SOURCE:
+
+from xgboost import XGBRegressor
+
+sc_std = StandardScaler()
+Xtr_xgb = sc_std.fit_transform(tr[FEAT_COLS].fillna(0))
+Xva_xgb = sc_std.transform(va[FEAT_COLS].fillna(0))
+Xte_xgb = sc_std.transform(te[FEAT_COLS].fillna(0))
+
+xgb_m = XGBRegressor(
+    n_estimators=300, learning_rate=0.05, max_depth=5,
+    subsample=0.8, colsample_bytree=0.8,
+    early_stopping_rounds=20, random_state=SEED,
+    eval_metric='rmse', verbosity=0
+)
+xgb_m.fit(Xtr_xgb, aqi_tr.values,
+          eval_set=[(Xva_xgb, aqi_va.values)],
+          verbose=False)
+
+xgb_tr_pred = xgb_m.predict(Xtr_xgb)
+xgb_va_pred = xgb_m.predict(X
+OUTPUTS:
+<Figure size 1680x480 with 1 Axes>
+XGBoost fitted. Best iteration: 128
+
+
+============================================================
+CELL [36] type=code
+SOURCE:
+
+
+rf_m = RandomForestRegressor(n_estimators=200, random_state=SEED, n_jobs=-1)
+rf_m.fit(Xtr_xgb, aqi_tr.values)
+rf_tr_pred = rf_m.predict(Xtr_xgb)
+rf_va_pred = rf_m.predict(Xva_xgb)
+rf_te_pred = rf_m.predict(Xte_xgb)
+
+# SHAP (mandatory for rubric)
+Xte_shap = Xte_xgb[:200]
+if SHAP_OK:
+    explainer  = shap.TreeExplainer(rf_m)
+    shap_vals  = explainer.shap_values(Xte_shap)
+    fig, axes = plt.subplots(1, 2, figsize=(16, 5))
+    plt.sca(axes[0])
+    shap.summary_plot(shap_vals, Xte_shap, feature_names=FEAT_COLS,
+                      plot_type='bar', show=False)
+    axes[0].set_title('SHAP Feat
+OUTPUTS:
+<Figure size 960x900 with 3 Axes>
+RandomForest + SHAP complete.
+
+
+============================================================
+CELL [38] type=code
+SOURCE:
+
+
+# Helper to safely trim/align arrays
+def safe_n(*arrays):
+    return min(len(a) for a in arrays)
+
+# ΓöÇΓöÇ ARIMA ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+n_a = safe_n(aqi_te.values, arima_te_pred)
+n_atr = safe_n(aqi_tr.values, arima_tr_fit.values)
+n_ava = safe_n(aqi_va.values, arima_va_pred)
+row = metrics_full(
+    aqi_te.values[:n_a],  arima_te_pred[:n_a],  'ARIMA',
+    aqi_tr.values[:n_atr], arima_tr_fit.values[:n_atr],
+    aqi_va.values[:n_ava], arima_va_pred[:n_ava]
+)
+MASTER_METRICS.append(row)
+
+# ΓöÇΓöÇ LSTM ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+n_l
+OUTPUTS:
+--- ARIMA ---
+  TEST  : RMSE=39.64  MAE=29.00  MAPE=16.8%  R2=0.891  MASE=0.718  WF1=0.721  Acc=0.731
+  TRAIN : RMSE=44.92  R2=0.839
+  VAL   : RMSE=39.27  R2=0.877
+--- LSTM ---
+  TEST  : RMSE=36.80  MAE=26.29  MAPE=16.0%  R2=0.906  MASE=0.646  WF1=0.752  Acc=0.758
+  TRAIN : RMSE=40.12  R2=0.873
+  VAL   : RMSE=36.36  R2=0.895
+--- Hybrid ---
+  TEST  : RMSE=42.42  MAE=31.19  MAPE=16.8%  R2=0.876  MASE=0.767  WF1=0.729  Acc=0.734
+  TRAIN : RMSE=43.41  R2=0.851
+  VAL   : RMSE=40.25  R2=0.866
+--- XGBoost ---
+  TEST  : RMSE=20.52  MAE=14.56  MAPE=8.4%  R2=0.971  MASE=0.361  WF1=0.869  Acc=0.869
+  TRAIN : RMSE=16.93  R2=0.977
+  VAL   : RMSE=22.46  R2=0.960
+--- RandomForest ---
+  TEST  : RMSE=20.82  MAE=14.26  MAPE=7.8%  R2=0.970  MASE=0.353  WF1=0.887  Acc=0.886
+  TRAIN : RMSE=13.25  R2=0.986
+  VA
+
+============================================================
+CELL [40] type=code
+SOURCE:
+
+
+mdf = pd.DataFrame(MASTER_METRICS)
+models = mdf['Model'].tolist()
+rmses  = mdf['RMSE'].tolist()
+r2s    = mdf['R2'].tolist()
+
+x = np.arange(len(models))
+width = 0.35
+fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5))
+
+bars1 = ax1.bar(x - width/2, rmses, width, label='RMSE',
+                color=['#2196F3','#4CAF50','#E91E63','#FF9800','#9C27B0'])
+ax1.set_xticks(x); ax1.set_xticklabels(models, rotation=15)
+ax1.set_ylabel('RMSE'); ax1.set_title('RMSE by Model')
+ax1.bar_label(bars1, fmt='%.1f', padding=3)
+ax1.grid(axis='y', alpha=0.3)
+
+bars2 = ax2.bar(x, r2s, width*1.5, label='R2',
+         
+OUTPUTS:
+<Figure size 1680x600 with 2 Axes>
+Hybrid vs ARIMA  : Delta_R2 = +-0.015
+Hybrid vs LSTM   : Delta_R2 = +-0.030
+
+
+============================================================
+CELL [42] type=code
+SOURCE:
+
+from scipy import stats as scipy_stats
+from scipy.stats import shapiro
+import matplotlib.gridspec as gridspec
+
+n_h = min(len(hybrid_act), len(hybrid_te_pred))
+resids = hybrid_act[:n_h] - hybrid_te_pred[:n_h]
+
+fig = plt.figure(figsize=(16, 10))
+gs  = gridspec.GridSpec(2, 2, figure=fig)
+
+# Panel 1 -- Actual vs Predicted scatter
+ax1 = fig.add_subplot(gs[0, 0])
+ax1.scatter(hybrid_act[:n_h], hybrid_te_pred[:n_h], alpha=0.4, s=12, color='#2196F3')
+lims = [min(hybrid_act[:n_h].min(), hybrid_te_pred[:n_h].min()),
+        max(hybrid_act[:n_h].max(), hybrid_te_pred[:n_h].max())]
+ax1.plot(lims, lims, 'r
+OUTPUTS:
+<Figure size 1920x1200 with 4 Axes>
+Residual Mean     : -3.927
+Residual Std      : 42.238
+Skewness          : 0.810
+Kurtosis          : 4.768
+Shapiro-Wilk p    : 0.0000
+Residuals are non-Gaussian (p<0.05) -- supports LSTM correction approach
+
+
+============================================================
+CELL [44] type=code
+SOURCE:
+
+
+n_h = min(len(hybrid_act), len(hybrid_te_pred))
+act_cats    = aqi_to_cat(hybrid_act[:n_h]).astype(str)
+hybrid_cats = aqi_to_cat(hybrid_te_pred[:n_h]).astype(str)
+
+label_order = CAT_LABELS
+cm = confusion_matrix(act_cats, hybrid_cats, labels=label_order)
+cm_norm = cm.astype(float) / (cm.sum(axis=1, keepdims=True) + 1e-9)
+
+fig, ax = plt.subplots(figsize=(9, 7))
+sns.heatmap(cm_norm, annot=True, fmt='.2f', cmap='Blues',
+            xticklabels=label_order, yticklabels=label_order,
+            linewidths=0.5, ax=ax)
+ax.set_xlabel('Predicted Category', fontsize=11)
+ax.set_ylabel('Actual Category', 
+OUTPUTS:
+<Figure size 1080x840 with 2 Axes>
+Classification Report (Hybrid):
+              precision    recall  f1-score   support
+
+        Good       0.00      0.00      0.00         0
+Satisfactory       0.70      0.30      0.42        23
+    Moderate       0.79      0.82      0.81       111
+        Poor       0.60      0.71      0.65        59
+   Very Poor       0.69      0.75      0.72        48
+      Severe       1.00      0.77      0.87        26
+
+    accuracy                           0.73       267
+   macro avg       0.63      0.56      0.58       267
+weighted avg       0.74      0.73      0.73       267
+
+
+
+============================================================
+CELL [46] type=code
+SOURCE:
+
+
+sample_X = tf.constant(Xte_sq[:50], dtype=tf.float32)
+
+with tf.GradientTape() as tape:
+    tape.watch(sample_X)
+    output = lstm_m(sample_X, training=False)
+    mean_out = tf.reduce_mean(output)
+
+grads = tape.gradient(mean_out, sample_X).numpy()  # (50, SEQ, nf)
+
+feat_imp  = np.mean(np.abs(grads), axis=(0, 1))    # (nf,)
+time_imp  = np.mean(np.abs(grads), axis=(0, 2))    # (SEQ,)
+heat_data = np.mean(np.abs(grads), axis=0)          # (SEQ, nf)
+
+# Top 8 features for heatmap
+top8_idx  = np.argsort(feat_imp)[::-1][:8]
+top8_names= [FEAT_COLS[i] for i in top8_idx]
+
+fig, axes = plt.subplots(1, 3, 
+OUTPUTS:
+<Figure size 2160x600 with 4 Axes>
+Gradient attribution complete.
+
+
+============================================================
+CELL [48] type=code
+SOURCE:
+
+
+# Step 1 -- Quantization
+print('--- TFLite Quantization ---')
+try:
+    converter = tf.lite.TFLiteConverter.from_keras_model(lstm_m)
+    converter.optimizations = [tf.lite.Optimize.DEFAULT]
+    converter.target_spec.supported_ops = [
+        tf.lite.OpsSet.TFLITE_BUILTINS,
+        tf.lite.OpsSet.SELECT_TF_OPS
+    ]
+    try:
+        converter._experimental_lower_tensor_list_ops = False
+    except Exception:
+        pass
+    tflite_model = converter.convert()
+    tflite_path = 'aqi_lstm_quantized.tflite'
+    with open(tflite_path, 'wb') as f:
+        f.write(tflite_model)
+    size_kb = os.path.
+OUTPUTS:
+--- TFLite Quantization ---
+Saved artifact at '/tmp/tmpxezp0fqh'. The following endpoints are available:
+
+* Endpoint 'serve'
+  args_0 (POSITIONAL_ONLY): TensorSpec(shape=(None, 30, 15), dtype=tf.float32, name='keras_tensor')
+Output Type:
+  TensorSpec(shape=(None, 1), dtype=tf.float32, name=None)
+Captures:
+  138102343044560: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  138102343049744: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  138102343043024: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  138102343049168: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  138102343043600: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  138102391940944: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  138102391941520: TensorSpec(shape=(), dtype=tf.resource, name=None)
+  1
+
+============================================================
+CELL [50] type=code
+SOURCE:
+
+
+os.makedirs('saved_models', exist_ok=True)
+
+# Keras models
+lstm_m.save('saved_models/lstm_panipat.keras')
+lstm_res.save('saved_models/lstm_residual_panipat.keras')
+print('LSTM models saved.')
+
+# Scalers + metadata
+model_meta = {
+    'ARIMA_ORDER': ARIMA_ORDER,
+    'K_FOURIER':   K_FOURIER,
+    'ROLL_STEP':   ROLL_STEP,
+    'FEAT_COLS':   FEAT_COLS,
+    'SEQ':         SEQ,
+}
+with open('saved_models/scalers_meta.pkl', 'wb') as f:
+    pickle.dump({'scaler_X': scaler_X, 'scaler_Y': scaler_Y,
+                 'scaler_R': scaler_R, 'model_meta': model_meta}, f)
+print('Scalers and metadata pickled.
+OUTPUTS:
+LSTM models saved.
+Scalers and metadata pickled.
+XGBoost model saved.
+
+Files in saved_models/:
+  lstm_panipat.keras                               432.8 KB
+  lstm_residual_panipat.keras                      432.8 KB
+  scalers_meta.pkl                                   1.8 KB
+  xgb_panipat.json                                 462.4 KB
+
